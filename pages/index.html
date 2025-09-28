@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
+<title>答案之环</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+@import url('/css/font/font.css');
+.fonts-loaded body { font-family: 'YeZiGongChangNaiCha', "PingFang SC", "Microsoft YaHei", sans-serif; }
+body, html { color:#fff; background-color:#000; height:100vh; width:100vw; overflow:hidden; user-select:none; -webkit-user-select:none; -moz-user-select:none; -ms-user-select:none; touch-action:manipulation; }
+#container, #read-button, #read-button-text { visibility:hidden; opacity: 0; transition: opacity 0.5s ease; }
+.content-loaded #container, .content-loaded #read-button, .content-loaded #read-button-text { visibility:visible; opacity: 1; }
+#container { position:fixed; top:0; left:0; right:0; bottom:0; padding:20px; white-space:pre-line; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+#answer { font-size:2rem; margin-bottom:2.4rem; line-height:1.4; }
+#explain { font-weight:500; font-size:1.28rem; line-height:1.5; max-width:90%; margin:0 auto; }
+#read-button { position:fixed; bottom:150px; left:0; right:0; margin:0 auto; width:50px; height:50px; z-index:1000; cursor:pointer; outline:none; }
+#read-button-text { position:fixed; bottom:123px; left:0; right:0; margin:0 auto; text-align:center; z-index:1000; font-size:15px; }
+.bg-container { position:fixed; top:0; left:0; width:100%; height:100%; z-index:0; background-size:cover; background-position:center; background-repeat:no-repeat; pointer-events:none; }
+.modal-overlay { position:fixed; top:0; left:0; width:100%; height:100%; background-color:rgba(0,0,0,0.7); display:none; justify-content:center; align-items:center; z-index:2000; }
+.modal-content { background-color:rgba(255,255,255,0.9); border-radius:45px; padding:30px 20px; width:90%; max-width:400px; text-align:center; opacity:0.85; transform:scale(0.8); transition:transform 0.3s ease; }
+.modal-content.show { transform:scale(1); }
+.modal-title { font-size:20px; font-weight:bold; margin-bottom:20px; color:#333; }
+.modal-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:20px; justify-items:center; margin-bottom:30px; }
+.modal-item { display:flex; flex-direction:column; align-items:center; color:#333; cursor:pointer; transition:transform 0.3s ease; }
+.modal-item img { width:70px; height:70px; border-radius:50%; background:rgba(255,255,255,0.8); box-shadow:0 0 10px rgba(0,0,0,0.1); margin-bottom:8px; transition:all 0.3s ease; }
+.modal-item.selected img { box-shadow:0 6px 15px rgba(0,255,255,0.6),0 0 10px rgba(0,255,255,0.4); transform:scale(1.1); animation:pulse 2s infinite; }
+@keyframes pulse { 0% { box-shadow:0 6px 15px rgba(0,255,255,0.6),0 0 10px rgba(0,255,255,0.4);} 50% { box-shadow:0 6px 25px rgba(0,255,255,0.8),0 0 20px rgba(0,255,255,0.6);} 100% { box-shadow:0 6px 15px rgba(0,255,255,0.6),0 0 10px rgba(0,255,255,0.4);} }
+.modal-item span { font-size:14px; }
+.modal-item.yesorno span { font-size:18px; }
+.modal-submit-btn { width:100%; padding:15px; font-size:18px; background-color:#1AB2FF; color:white; border:none; border-radius:25px; cursor:pointer; transition:all 0.3s ease; }
+.modal-submit-btn:disabled { background-color:#cccccc; cursor:not-allowed; }
+.modal-submit-btn:hover:not(:disabled) { background-color:#009fe3; transform:scale(1.05);}
+</style>
+</head>
+<body>
+<div class="bg-container"></div>
+<div id="loading" style="position:fixed; top:50%; left:50%; transform:translate(-50%, -50%); color:#fff; font-size:1.5rem; z-index:1000;">正在加载中...</div>
+<div id="container">
+  <div id="answer"></div>
+  <div id="explain"></div>
+</div>
+<img id="read-button" src="/img/icon/Group 7876.png" alt="深度分析按钮">
+<div id="read-button-text">深度分析</div>
+<div class="modal-overlay" id="modal"><div class="modal-content"></div></div>
+
+<!-- 聊天框 -->
+<div style="position:fixed; bottom:20px; right:20px; width:250px; z-index:3000; background:rgba(0,0,0,0.6); border-radius:15px; padding:10px;">
+  <div id="chat-messages" style="height:150px; overflow-y:auto; color:#fff; font-size:14px; margin-bottom:5px;"></div>
+  <input id="chat-input" type="text" placeholder="输入消息..." style="width:70%; padding:5px; border-radius:5px; border:none;">
+  <button id="chat-send" style="width:25%; border:none; border-radius:5px; background:#1AB2FF; color:white;">发送</button>
+</div>
+
+<script>
+const bg_total_count = 3;
+const questionTypes = [
+  {icon:"Health.png",label:"健康"},
+  {icon:"Love.png",label:"感情"},
+  {icon:"Family.png",label:"家庭"},
+  {icon:"Study.png",label:"学业"},
+  {icon:"Money.png",label:"财运"},
+  {icon:"Circle.png",label:"圈子"},
+  {icon:"Career.png",label:"职业"},
+  {icon:"Daily.png",label:"日常"},
+  {icon:"YesOrNo.png",label:"Yes or No"}
+];
+
+function debounce(func,wait){let timeout; return function(...args){clearTimeout(timeout); timeout=setTimeout(()=>func.apply(this,args),wait);};}
+
+function loadFontAndContent(){
+  // 预加载字体
+  const font = new FontFace('YeZiGongChangNaiCha', 'url(/css/font/YeZiGongChangNaiCha.ttf)');
+  
+  font.load().then(() => {
+    document.fonts.add(font);
+    document.documentElement.classList.add('fonts-loaded');
+    loadContent();
+  }).catch((err) => {
+    console.warn('字体加载失败，使用备用字体:', err);
+    loadContent();
+  });
+}
+
+async function loadContent(){
+  try{
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
+    
+    const res = await fetch('/api/chat', {
+      method: 'POST', 
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({message: '请生成今日每日答案（简短回答+详细解释）'}),
+      signal: controller.signal
+    });
+    
+    clearTimeout(timeoutId);
+    
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+    }
+    
+    const data = await res.json();
+    
+    // 检查是否有错误响应
+    if (data.error) {
+      throw new Error(`API Error: ${data.error}`);
+    }
+    
+    // 确保 reply 字段存在
+    if (!data.reply) {
+      throw new Error('API 返回数据格式错误');
+    }
+    
+    const answer = data.reply.split('\n')[0] || '今日答案生成失败';
+    const explain = data.reply.split('\n').slice(1).join('\n') || '';
+    document.getElementById('answer').textContent = answer;
+    document.getElementById('explain').textContent = explain;
+    document.documentElement.classList.add('content-loaded');
+  } catch (err) {
+    console.error('API调用失败:', err);
+    
+    let errorMessage = '欢迎来到答案之环';
+    let explainMessage = '点击右下角的"深度分析"按钮开始你的探索之旅。';
+    
+    if (err.name === 'AbortError') {
+      errorMessage = '网络请求超时';
+      explainMessage = '请检查网络连接，或稍后再试。如果问题持续存在，请联系管理员。';
+    } else if (err.message.includes('HTTP 401')) {
+      errorMessage = '服务配置错误';
+      explainMessage = '请联系管理员检查API配置。';
+    } else if (err.message.includes('HTTP 429')) {
+      errorMessage = '请求过于频繁';
+      explainMessage = '请稍后再试，或联系管理员。';
+    } else if (err.message.includes('HTTP 503')) {
+      errorMessage = '服务暂时不可用';
+      explainMessage = '请稍后再试，或联系管理员。';
+    } else if (err.message.includes('API Error:')) {
+      errorMessage = 'AI服务错误';
+      explainMessage = err.message.replace('API Error: ', '');
+    }
+    
+    document.getElementById('answer').textContent = errorMessage;
+    document.getElementById('explain').textContent = explainMessage;
+    document.documentElement.classList.add('content-loaded');
+  } finally {
+    // 隐藏加载指示器
+    document.getElementById('loading').style.display = 'none';
+  }
+}
+
+function setRandomBg(){
+  const bgNum=Math.floor(Math.random()*bg_total_count)+1;
+  document.querySelector('.bg-container').style.backgroundImage=`url('/img/bg/${bgNum}.jpg')`;
+}
+
+function renderModalContent(){
+  const modalContent=document.querySelector('#modal .modal-content');
+  modalContent.innerHTML=`
+    <div class="modal-title">请选择你最关心的问题</div>
+    <div class="modal-grid">
+      ${questionTypes.map(q=>`<div class="modal-item ${q.label==='Yes or No'?'yesorno':''}" tabindex="0">
+        <img src="/img/icon/${q.icon}" alt="${q.label}">
+        <span>${q.label}</span>
+      </div>`).join('')}
+    </div>
+    <button class="modal-submit-btn" disabled>查看答案</button>
+  `;
+}
+
+function showModal(){const modal=document.getElementById('modal'); modal.style.display='flex'; setTimeout(()=>{modal.querySelector('.modal-content').classList.add('show');},100);}
+function hideModal(){const modal=document.getElementById('modal'); modal.querySelector('.modal-content').classList.remove('show'); setTimeout(()=>{modal.style.display='none';},100);}
+
+function bindModalEvents(){
+  const modal=document.getElementById('modal'); const modalContent=modal.querySelector('.modal-content'); let submitBtn,items;
+  function updateRefs(){submitBtn=modal.querySelector('.modal-submit-btn'); items=modal.querySelectorAll('.modal-item');}
+  modalContent.addEventListener('click', async function(e){
+    const item=e.target.closest('.modal-item'); updateRefs();
+    if(item){items.forEach(i=>i.classList.remove('selected')); item.classList.add('selected'); submitBtn.disabled=false;}
+    if(e.target.classList.contains('modal-submit-btn') && !submitBtn.disabled){
+      const selectedItem=modal.querySelector('.modal-item.selected');
+      if(selectedItem){
+        const question=selectedItem.querySelector('span').textContent;
+        hideModal();
+        if(question==='Yes or No'){
+          const dailyAnswer=document.getElementById('answer').textContent;
+          try{
+            const res=await fetch('/api/chat',{
+              method:'POST', headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({message:`请对以下问题回答 Yes 或 No，并给简短解释: ${dailyAnswer}`})
+            });
+            const data=await res.json();
+            
+            if (data.error) {
+              appendMessage('系统', `AI请求失败: ${data.error}`);
+            } else if (data.reply) {
+              appendMessage('AI', data.reply);
+            } else {
+              appendMessage('系统', 'AI返回数据格式错误');
+            }
+          }catch(err){appendMessage('系统','AI请求失败'); console.error(err);}
+        }else{
+          try{
+            const res=await fetch('/api/chat',{
+              method:'POST', headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({message:`请根据类别"${question}"分析今日答案，生成简短回答和详细解释`})
+            });
+            const data=await res.json();
+            
+            if (data.error) {
+              appendMessage('系统', `AI请求失败: ${data.error}`);
+            } else if (data.reply) {
+              appendMessage('AI', data.reply);
+            } else {
+              appendMessage('系统', 'AI返回数据格式错误');
+            }
+          }catch(err){appendMessage('系统','AI请求失败，请稍后再试'); console.error(err);}
+        }
+      }
+    }
+  });
+  modal.addEventListener('click',(e)=>{if(e.target===modal) hideModal();});
+}
+
+const chatInput=document.getElementById('chat-input');
+const chatSend=document.getElementById('chat-send');
+const chatMessages=document.getElementById('chat-messages');
+
+// 添加回车键发送功能
+chatInput.addEventListener('keypress', function(e) {
+  if (e.key === 'Enter') {
+    chatSend.click();
+  }
+});
+
+chatSend.addEventListener('click',async ()=>{
+  const message=chatInput.value.trim(); if(!message) return;
+  appendMessage('你',message); chatInput.value='';
+  try{
+    const res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message})});
+    const data=await res.json();
+    
+    if (data.error) {
+      appendMessage('系统', `AI请求失败: ${data.error}`);
+    } else if (data.reply) {
+      appendMessage('AI', data.reply);
+    } else {
+      appendMessage('系统', 'AI返回数据格式错误');
+    }
+  }catch(err){appendMessage('系统','AI请求失败'); console.error(err);}
+});
+function appendMessage(sender,text){const div=document.createElement('div');div.textContent=`${sender}: ${text}`; div.style.marginBottom='8px'; chatMessages.appendChild(div); chatMessages.scrollTop=chatMessages.scrollHeight;}
+
+window.onload=function(){loadFontAndContent(); setRandomBg(); renderModalContent(); bindModalEvents(); document.getElementById('read-button').addEventListener('click',debounce(showModal,300));};
+</script>
+</body>
+</html>

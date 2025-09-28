@@ -1,0 +1,14 @@
+@font-face {
+  font-family: 'YeZiGongChangNaiCha';
+  src: url('./YeZiGongChangNaiCha.ttf') format('truetype'),
+       url('./YeZiGongChangNaiCha.woff2') format('woff2'),
+       url('./YeZiGongChangNaiCha.woff') format('woff');
+  font-display: swap;
+  font-weight: normal;
+  font-style: normal;
+}
+
+/* 备用字体 */
+.fonts-loaded body {
+  font-family: 'YeZiGongChangNaiCha', "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+}

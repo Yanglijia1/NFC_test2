@@ -1,0 +1,3 @@
+# 确保静态资源能正确访问
+/img/* /public/img/:splat 200
+/css/* /public/css/:splat 200
